@@ -9,6 +9,9 @@ from scripts import kubernetes_local as local
 from scripts.kubernetes_local import ensure_credentials, require_local_server
 from scripts.prepare_local import prepare
 
+IMAGE = "ghcr.io/hjarchivenote/offscript-budapest@sha256:" + "a" * 64
+COMMIT = "b" * 40
+
 
 @pytest.mark.parametrize("server", ["https://cluster.example.com:6443", "https://127.0.0.1.example.com", "http://127.0.0.1:6443"])
 def test_local_setup_rejects_remote_or_unsecured_targets(server):
@@ -50,27 +53,27 @@ def test_image_preflight_is_isolated_and_checks_actual_image_metadata(monkeypatc
 
     def run(command, **kwargs):
         commands.append(command)
-        return SimpleNamespace(returncode=0, stdout=json.dumps({"commit": local.DEFAULT_COMMIT, "version": "0.1.0", "uid": 10001}))
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"commit": COMMIT, "version": "0.1.0", "uid": 10001}))
 
     monkeypatch.setattr(local.subprocess, "run", run)
-    assert local.verify_image(local.DEFAULT_IMAGE, local.DEFAULT_COMMIT)["uid"] == 10001
+    assert local.verify_image(IMAGE, COMMIT)["uid"] == 10001
     command = commands[0]
     assert command[command.index("--network") + 1] == "none"
     assert "--read-only" in command and "--rm" in command
-    assert local.DEFAULT_IMAGE in command
+    assert IMAGE in command
     assert not any(argument in command for argument in ("--mount", "--volume", "--env", "--env-file"))
 
 
 @pytest.mark.parametrize("output", [
     {"commit": "0" * 40, "version": "0.1.0", "uid": 10001},
-    {"commit": local.DEFAULT_COMMIT, "version": "0.1.0", "uid": 0},
+    {"commit": COMMIT, "version": "0.1.0", "uid": 0},
     {"version": "0.1.0", "uid": 10001},
     "not JSON metadata",
 ])
 def test_invalid_image_metadata_is_rejected(monkeypatch, output):
     monkeypatch.setattr(local.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=json.dumps(output)))
     with pytest.raises(RuntimeError, match="does not match"):
-        local.verify_image(local.DEFAULT_IMAGE, local.DEFAULT_COMMIT)
+        local.verify_image(IMAGE, COMMIT)
 
 
 def test_image_timeout_cleans_only_its_own_named_container(monkeypatch):
@@ -84,7 +87,7 @@ def test_image_timeout_cleans_only_its_own_named_container(monkeypatch):
 
     monkeypatch.setattr(local.subprocess, "run", run)
     with pytest.raises(RuntimeError, match="before changing cluster"):
-        local.verify_image(local.DEFAULT_IMAGE, local.DEFAULT_COMMIT)
+        local.verify_image(IMAGE, COMMIT)
     name = commands[0][commands[0].index("--name") + 1]
     assert name.startswith("offscript-image-check-")
     assert commands[1] == ["docker", "container", "rm", "--force", name]
@@ -105,7 +108,7 @@ def test_image_mismatch_stops_before_any_cluster_or_credential_mutation(monkeypa
     monkeypatch.setattr(local, "verify_image", reject)
     monkeypatch.setattr(local, "ensure_credentials", lambda *args: pytest.fail("Credentials must not be touched"))
     with pytest.raises(RuntimeError, match="Image mismatch"):
-        local.deploy(Cluster(), local.DEFAULT_IMAGE, "0" * 40)
+        local.deploy(Cluster(), IMAGE, "0" * 40)
     assert len(calls) == 1
 
 
@@ -184,5 +187,5 @@ def test_approval_is_rechecked_after_image_verification_and_before_mutations(mon
     monkeypatch.setattr(local, "verify_image", verified)
     monkeypatch.setattr(local, "ensure_credentials", lambda *args: pytest.fail("No mutation may happen"))
     with pytest.raises(RuntimeError, match="Main advanced"):
-        local.deploy(Cluster(), local.DEFAULT_IMAGE, local.DEFAULT_COMMIT, before_apply=changed_main)
+        local.deploy(Cluster(), IMAGE, COMMIT, before_apply=changed_main)
     assert calls == ["image-verified", "main-rechecked"]

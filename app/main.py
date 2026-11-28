@@ -431,6 +431,9 @@ def create_app(database_url: str | None = None, clock: Callable | None = None):
         day = today if body.use_today else body.day
         if day < today:
             raise HTTPException(422, "Choose today or a future date.")
+        # Eligibility checks need the following midnight as an exclusive bound.
+        if day == date.max:
+            raise HTTPException(422, "Choose an earlier date.")
         if body.activity_id:
             eligible_activity(db, body.activity_id, day)
         plan = Plan(id=secrets.token_urlsafe(18), title=body.title, day=day)

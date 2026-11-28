@@ -13,11 +13,35 @@ from copy import deepcopy
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from app import __version__
 from scripts.prepare_local import prepare
+from scripts.publish_image import manifest_digest
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_IMAGE = "ghcr.io/hjarchivenote/offscript-budapest@sha256:eea0242073351d2ccbb5c2690970f1b2fa47ee01899df821ef35115f62d14969"
-DEFAULT_COMMIT = "77ca2ecb4654d0526ec216aefc0bc598a4f5b903"
+
+
+def resolve_default_release():
+    """Resolve this checkout's published version, then use only its digest."""
+    repository = "ghcr.io/hjarchivenote/offscript-budapest"
+    tag = f"{repository}:v{__version__}"
+
+    def docker(*args):
+        result = subprocess.run(["docker", *args], text=True, capture_output=True, timeout=120, check=False)
+        if result.returncode:
+            raise RuntimeError(f"Could not read published release v{__version__}. Check Docker, registry access and successful main publication; cluster workloads were not changed.")
+        return result.stdout
+
+    image = repository + "@" + manifest_digest(docker, tag)
+    docker("pull", "--platform", "linux/amd64", image)
+    metadata = json.loads(docker("image", "inspect", "--format", "{{json .}}", image))
+    config = metadata.get("Config") if isinstance(metadata, dict) else None
+    labels = config.get("Labels") if isinstance(config, dict) else None
+    commit = labels.get("org.opencontainers.image.revision") if isinstance(labels, dict) else None
+    if (not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit)
+            or labels.get("org.opencontainers.image.version") != __version__
+            or metadata.get("Os") != "linux" or metadata.get("Architecture") != "amd64"):
+        raise ValueError("The published release metadata does not match this application version and platform.")
+    return image, commit
 
 
 def require_local_server(server):
@@ -143,7 +167,7 @@ def ensure_credentials(kube, directory):
     }, sensitive=True)
 
 
-def deploy(kube, image, commit, *, before_apply=None, proof_path=None):
+def deploy(kube, image, commit, *, before_apply=None, proof_path=None, expected_version=None):
     if not re.fullmatch(r"ghcr\.io/hjarchivenote/offscript-budapest@sha256:[a-f0-9]{64}", image):
         raise ValueError("Use a verified GHCR image digest, not a mutable tag.")
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
@@ -152,6 +176,8 @@ def deploy(kube, image, commit, *, before_apply=None, proof_path=None):
     require_local_server(server)
     print("Checking the image before changing cluster workloads…", flush=True)
     verified_image = verify_image(image, commit)
+    if expected_version is not None and verified_image["version"] != expected_version:
+        raise RuntimeError("The running image does not match the requested application version; cluster workloads were not changed.")
     return _deploy_verified(kube, image, commit, verified_image, before_apply=before_apply, proof_path=proof_path)
 
 
@@ -218,12 +244,18 @@ def main():
     local_binary = ROOT / ".local/kubernetes/bin/kubectl"
     parser.add_argument("--kubectl", default=str(local_binary) if local_binary.is_file() else shutil.which("kubectl"))
     parser.add_argument("--kubeconfig", type=Path, default=ROOT / ".local/kubernetes/kubeconfig")
-    parser.add_argument("--image", default=DEFAULT_IMAGE)
-    parser.add_argument("--commit", default=DEFAULT_COMMIT)
+    parser.add_argument("--image")
+    parser.add_argument("--commit")
     args = parser.parse_args()
+    if (args.image is None) != (args.commit is None):
+        parser.error("Provide --image and --commit together, or omit both for this version's published release.")
     if not args.kubectl or not args.kubeconfig.is_file():
         parser.error("Install a compatible kubectl and create the dedicated kind-offscript cluster first.")
-    deploy(Kubernetes(args.kubectl, args.kubeconfig.resolve()), args.image, args.commit)
+    expected_version = None
+    if args.image is None:
+        args.image, args.commit = resolve_default_release()
+        expected_version = __version__
+    deploy(Kubernetes(args.kubectl, args.kubeconfig.resolve()), args.image, args.commit, expected_version=expected_version)
 
 
 if __name__ == "__main__":
