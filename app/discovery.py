@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from app.opening_hours import day_availability, opening_status
@@ -67,6 +67,8 @@ def fits_window(activity, when, now):
 
 def plan_day_problem(activity, day, now):
     """Reject known incompatibilities; unknown access still needs provider confirmation."""
+    if day == date.max:
+        return "Choose an earlier date."
     details = activity.details
     if details.get("catalogue_active") is False:
         return "This activity is no longer in our current collection. Choose another idea."

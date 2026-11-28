@@ -152,6 +152,55 @@ def test_plan_dates_and_nicknames_are_validated(client):
     )
 
 
+@pytest.mark.parametrize("activity_id", [None, "a38-zanzibar-20261128"])
+def test_last_representable_day_is_validation_error_without_orphan_plan(client, activity_id):
+    from sqlalchemy import func, select
+
+    from app.models import Plan
+
+    response = client.post("/api/plans", json={
+        "title": "Date boundary", "nickname": "Alex", "day": "9999-12-31", "activity_id": activity_id,
+    })
+    assert response.status_code == 422
+    with client.app.state.sessions() as db:
+        assert db.scalar(select(func.count()).select_from(Plan)) == 0
+
+
+def test_automatic_today_uses_effective_date_before_boundary_validation(client):
+    response = client.post("/api/plans", json={
+        "title": "Effective today", "nickname": "Alex", "day": "9999-12-31", "use_today": True,
+    })
+    assert response.status_code == 201
+    assert response.json()["day"] == client.get("/api/clock").json()["today"]
+
+
+def test_large_supported_future_date_is_not_arbitrarily_restricted(client):
+    response = client.post("/api/plans", json={
+        "title": "Far future", "nickname": "Alex", "day": "9999-12-30",
+    })
+    assert response.status_code == 201
+
+
+def test_legacy_boundary_date_is_readable_and_cannot_bypass_shared_eligibility(client, plan):
+    from datetime import date
+
+    from app.models import Plan
+
+    identifier = add_candidate(client, plan)
+    path = f"/api/plans/{plan['id']}"
+    client.put(f"{path}/candidates/{identifier}/vote", json={"choice": "yes"})
+    with client.app.state.sessions() as db:
+        db.get(Plan, plan["id"]).day = date.max
+        db.commit()
+    saved = client.get(path)
+    assert saved.status_code == 200
+    assert saved.json()["candidates"][0]["day_problem"] == "Choose an earlier date."
+    assert client.post(path + "/candidates", json={"activity_id": "a38-zanzibar-20261128"}).status_code == 422
+    assert client.post(path + "/pick", json={"candidate_id": identifier}).status_code == 422
+    final = client.get(path).json()
+    assert final["selected_candidate"] is None and final["candidates"][0]["my_vote"] == "yes"
+
+
 def test_cross_origin_mutations_are_rejected(client):
     response = client.post(
         "/api/plans",
