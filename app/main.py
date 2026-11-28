@@ -499,6 +499,21 @@ def create_app(database_url: str | None = None, clock: Callable | None = None):
         commit(db)
         return plan_json(db, plan, guest)
 
+    @api.delete("/api/plans/{plan_id}/candidates/{candidate_id}/vote")
+    def withdraw_vote(plan_id: str, candidate_id: int, db: DB, guest: Visitor):
+        plan = writable_plan(db, plan_id)
+        me = participant(db, plan_id, guest)
+        candidate = db.get(Candidate, candidate_id)
+        if not candidate or candidate.plan_id != plan_id:
+            raise HTTPException(404, "Candidate not found in this plan.")
+        row = db.scalar(
+            select(Vote).where(Vote.candidate_id == candidate_id, Vote.participant_id == me.id)
+        )
+        if row:
+            db.delete(row)
+        commit(db)
+        return plan_json(db, plan, guest)
+
     @api.post("/api/plans/{plan_id}/pick")
     def pick(plan_id: str, body: PickInput, db: DB, guest: Visitor):
         plan = writable_plan(db, plan_id)

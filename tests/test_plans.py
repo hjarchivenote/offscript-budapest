@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -47,6 +48,59 @@ def test_friends_can_suggest_and_change_vote_without_double_count(client, friend
     assert result["candidates"][0]["my_vote"] == "maybe"
 
 
+@pytest.mark.parametrize("choice", ["yes", "maybe", "no"])
+def test_withdrawal_clears_only_my_vote_is_idempotent_and_allows_revoting(client, friend, plan, choice):
+    base = f"/api/plans/{plan['id']}"
+    friend.post(base + "/join", json={"nickname": "Sam"})
+    candidate = add_candidate(client, plan)
+    path = f"{base}/candidates/{candidate}/vote"
+    assert client.put(path, json={"choice": "yes"}).status_code == 200
+    assert friend.put(path, json={"choice": choice}).status_code == 200
+    for _ in range(2):
+        response = friend.delete(path)
+        assert response.status_code == 200
+        row = response.json()["candidates"][0]
+        assert row["my_vote"] is None and row["votes"] == {"yes": 1, "maybe": 0, "no": 0}
+        assert len(response.json()["participants"]) == 2
+    host_view = client.get(base).json()["candidates"][0]
+    assert host_view["my_vote"] == "yes"
+    voted = friend.put(path, json={"choice": "maybe"}).json()["candidates"][0]
+    assert voted["my_vote"] == "maybe" and voted["votes"] == {"yes": 1, "maybe": 1, "no": 0}
+
+
+def test_unjoined_visitor_cannot_withdraw_a_participants_vote(client, friend, plan):
+    candidate = add_candidate(client, plan)
+    path = f"/api/plans/{plan['id']}/candidates/{candidate}/vote"
+    client.put(path, json={"choice": "yes"})
+    assert friend.delete(path).status_code == 403
+    assert client.get(f"/api/plans/{plan['id']}").json()["candidates"][0]["votes"]["yes"] == 1
+
+
+@pytest.mark.parametrize("target", ["missing", "other-plan"])
+def test_withdrawal_requires_a_candidate_in_the_target_plan(client, plan, target):
+    candidate = add_candidate(client, plan)
+    client.put(f"/api/plans/{plan['id']}/candidates/{candidate}/vote", json={"choice": "yes"})
+    if target == "missing":
+        base, identifier = f"/api/plans/{plan['id']}", candidate + 999
+    else:
+        other = client.post("/api/plans", json={"title": "Other plan", "nickname": "Alex", "day": "2026-11-28"}).json()
+        base, identifier = f"/api/plans/{other['id']}", candidate
+    assert client.delete(f"{base}/candidates/{identifier}/vote").status_code == 404
+    assert client.get(f"/api/plans/{plan['id']}").json()["candidates"][0]["my_vote"] == "yes"
+
+
+def test_unknown_plan_cannot_be_used_for_withdrawal(client):
+    assert client.delete("/api/plans/unknown-plan/candidates/1/vote").status_code == 404
+
+
+def test_cross_origin_withdrawal_is_rejected_without_changing_vote(client, plan):
+    candidate = add_candidate(client, plan)
+    path = f"/api/plans/{plan['id']}/candidates/{candidate}/vote"
+    client.put(path, json={"choice": "yes"})
+    assert client.delete(path, headers={"Origin": "https://unrelated.example"}).status_code == 403
+    assert client.get(f"/api/plans/{plan['id']}").json()["candidates"][0]["my_vote"] == "yes"
+
+
 def test_duplicate_suggestion_is_rejected(client, plan):
     add_candidate(client, plan)
     response = client.post(f"/api/plans/{plan['id']}/candidates", json={"activity_id": "mecca-day"})
@@ -69,6 +123,7 @@ def test_candidate_from_another_plan_cannot_be_voted_or_picked(client, plan):
 def test_only_creator_can_finalize_and_finalized_plan_is_read_only(client, friend, plan):
     candidate_id = add_candidate(client, plan)
     base = f"/api/plans/{plan['id']}"
+    client.put(f"{base}/candidates/{candidate_id}/vote", json={"choice": "yes"})
     friend.post(f"{base}/join", json={"nickname": "Sam"})
     assert friend.post(f"{base}/pick", json={"candidate_id": candidate_id}).status_code == 403
     response = client.post(f"{base}/pick", json={"candidate_id": candidate_id})
@@ -78,6 +133,8 @@ def test_only_creator_can_finalize_and_finalized_plan_is_read_only(client, frien
         == 409
     )
     assert client.post(f"{base}/candidates", json={"activity_id": "fszek-study"}).status_code == 409
+    assert client.delete(f"{base}/candidates/{candidate_id}/vote").status_code == 409
+    assert client.get(base).json()["candidates"][0]["votes"]["yes"] == 1
 
 
 def test_plan_dates_and_nicknames_are_validated(client):
@@ -120,6 +177,22 @@ def test_plan_and_votes_survive_application_restart(tmp_path):
         result = second.get(f"/api/plans/{plan['id']}").json()
         assert result["title"] == "Keep this plan"
         assert result["candidates"][0]["votes"]["yes"] == 1
+
+
+def test_withdrawn_vote_stays_removed_after_restart_and_membership_survives(tmp_path):
+    url = f"sqlite:///{tmp_path / 'withdrawal.db'}"
+    with TestClient(create_app(url, clock=lambda: NOW)) as host:
+        plan = host.post("/api/plans", json={"title": "Keep my choice", "day": "2026-11-28", "nickname": "Alex"}).json()
+        candidate = add_candidate(host, plan)
+        path = f"/api/plans/{plan['id']}/candidates/{candidate}/vote"
+        host.put(path, json={"choice": "yes"})
+        assert host.delete(path).status_code == 200
+        cookies = dict(host.cookies)
+    with TestClient(create_app(url, clock=lambda: NOW)) as restored:
+        restored.cookies.update(cookies)
+        row = restored.get(f"/api/plans/{plan['id']}").json()["candidates"][0]
+        assert row["my_vote"] is None and sum(row["votes"].values()) == 0
+        assert restored.put(path, json={"choice": "maybe"}).json()["candidates"][0]["my_vote"] == "maybe"
 
 
 def test_production_requires_shared_database(monkeypatch):
