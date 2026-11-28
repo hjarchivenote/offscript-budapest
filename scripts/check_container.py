@@ -147,6 +147,14 @@ print('ok')
             vote_path = f"{path}/candidates/{candidate}/vote"
             assert friend.put(vote_path, json={"choice": "yes"}).status_code == 200
             assert friend.put(vote_path, json={"choice": "maybe"}).json()["candidates"][0]["votes"] == {"yes": 0, "maybe": 1, "no": 0}
+            assert host.put(vote_path, json={"choice": "yes"}).status_code == 200
+            for _ in range(2):
+                withdrawn = friend.delete(vote_path)
+                assert withdrawn.status_code == 200
+                row = withdrawn.json()["candidates"][0]
+                assert row["my_vote"] is None and row["votes"] == {"yes": 1, "maybe": 0, "no": 0}
+            assert friend.put(vote_path, json={"choice": "maybe"}).status_code == 200
+            assert host.delete(vote_path).json()["candidates"][0]["votes"] == {"yes": 0, "maybe": 1, "no": 0}
             review_path = f"/api/activities/{activity}/reviews"
             assert host.post(review_path, json={"nickname": "QA", "rating": 4, "visited_on": config["today"], "text": "Isolated automated container test, not a real venue review."}).status_code == 200
             passed("guest invitation, proposal, changed vote and review storage")
@@ -166,6 +174,30 @@ print('ok')
                         return False
 
                 wait_for(peer_ready)
+                withdrawing = host.post("/api/plans", json={"title": "Two-replica withdrawal", "nickname": "Host QA", "day": config["today"], "use_today": True}).json()
+                withdrawing_path = f"/api/plans/{withdrawing['id']}"
+                assert host.post(withdrawing_path + "/candidates", json={"activity_id": activity}).status_code == 201
+                identifier = host.get(withdrawing_path).json()["candidates"][0]["id"]
+                withdrawing_vote = f"{withdrawing_path}/candidates/{identifier}/vote"
+                assert host.put(withdrawing_vote, json={"choice": "yes"}).status_code == 200
+                withdrawal_barrier = Barrier(2)
+
+                def change_vote(client, method):
+                    withdrawal_barrier.wait(timeout=5)
+                    return client.request(method, withdrawing_vote, json={"choice": "maybe"} if method == "PUT" else None)
+
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    responses = [pool.submit(change_vote, client, method) for client, method in ((host, "DELETE"), (peer, "PUT"))]
+                    assert [r.result(timeout=20).status_code for r in responses] == [200, 200]
+                row = host.get(withdrawing_path).json()["candidates"][0]
+                assert row["my_vote"] in {None, "maybe"}
+                assert row["votes"] == {"yes": 0, "maybe": int(row["my_vote"] == "maybe"), "no": 0}
+                withdrawal_barrier = Barrier(2)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    responses = [pool.submit(change_vote, client, "DELETE") for client in (host, peer)]
+                    assert [r.result(timeout=20).status_code for r in responses] == [200, 200]
+                assert peer.get(withdrawing_path).json()["candidates"][0]["votes"] == {"yes": 0, "maybe": 0, "no": 0}
+                passed("own-vote withdrawal, safe repeated cancellation and concurrent vote/withdrawal across PostgreSQL replicas")
                 concurrent = host.post("/api/plans", json={"title": "Two-replica final choice", "nickname": "Host QA", "day": config["today"], "use_today": True}).json()
                 concurrent_path = f"/api/plans/{concurrent['id']}"
                 for choice in (activity, "mecca-day"):
@@ -240,6 +272,7 @@ print('ok')
             assert host.get("/api/config").json()["catalogue_stats"] == config["catalogue_stats"]
             assert host.post(path + "/pick", json={"candidate_id": candidate}).status_code == 200
             assert friend.put(vote_path, json={"choice": "yes"}).status_code == 409
+            assert friend.delete(vote_path).status_code == 409
             passed("data survives container recreation; existing guest cookies and finalized-plan rules remain valid")
     finally:
         docker("rm", "--force", peer_name, check=False)

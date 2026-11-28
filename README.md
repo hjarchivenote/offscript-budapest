@@ -6,7 +6,7 @@ Discover Budapest activities by mood, budget and time, then decide with friends.
 
 Offscript brings coffee, culture, classes, exercise, beauty and wellness into one activity planner. It combines practical discovery filters with a shared shortlist, friend voting and a final choice confirmed by the host.
 
-**Current milestone:** a working English-language application, Docker containerization, GitHub Actions CI, validated-image publication to GitHub Container Registry (GHCR), and continuous deployment into a private local Kubernetes environment. The application version is **1.0.0**, the initial functional release. Its automated release record is followed by the required v1.1.0 feature update and v1.2.0 bug-fix demonstrations.
+**Current milestone:** a working English-language application, Docker containerization, GitHub Actions CI, validated-image publication to GitHub Container Registry (GHCR), and continuous deployment into a private local Kubernetes environment. The application version is **1.1.0**. The initial v1.0.0 release established the automated pipeline; v1.1.0 adds withdrawal of your own vote, and the required v1.2.0 bug-fix demonstration follows separately.
 
 ![Offscript Budapest showing activity discovery, mood filters and the local catalogue](docs/assets/offscript-desktop.png)
 
@@ -180,6 +180,7 @@ Plan mutations lock the shared plan before checking whether it is still open. Tw
 | `POST /api/plans/{plan_id}/join` | Join with a nickname |
 | `POST /api/plans/{plan_id}/candidates` | Suggest an activity compatible with the plan date |
 | `PUT /api/plans/{plan_id}/candidates/{candidate_id}/vote` | Cast or change a vote |
+| `DELETE /api/plans/{plan_id}/candidates/{candidate_id}/vote` | Withdraw your own vote; repeated withdrawal is safe |
 | `POST /api/plans/{plan_id}/pick` | Let the host confirm the final choice |
 | `GET /health` | Check that the application process responds |
 | `GET /ready` | Check database connectivity; return 503 during an outage |
@@ -211,7 +212,7 @@ Install the pinned Python dependencies shown above and use **Node.js 24**. Run t
 python -u -m scripts.ci quality
 ```
 
-This runs Ruff, **384 Python tests**, JavaScript syntax checking and **28 JavaScript tests**, installing the pinned Node dependencies along the way. Nine opt-in Kubernetes integration cases are skipped here and run in the dedicated CI job below. Coverage includes date boundaries, opening and visit windows, commercial freshness, recommendation order, plan permissions, concurrent changes, catalogue updates, API documentation, build-probe cleanup, cache revalidation, publication safeguards, local cluster target/credential protection, image preflight, initialization recovery, delivery eligibility, artifact tampering and stale-release blocking.
+This runs Ruff, **396 Python tests**, JavaScript syntax checking and **28 JavaScript tests**, installing the pinned Node dependencies along the way. Nine opt-in Kubernetes integration cases are skipped here and run in the dedicated CI job below. Coverage includes date boundaries, opening and visit windows, commercial freshness, recommendation order, plan permissions, concurrent changes, catalogue updates, API documentation, build-probe cleanup, cache revalidation, publication safeguards, local cluster target/credential protection, image preflight, initialization recovery, delivery eligibility, artifact tampering and stale-release blocking.
 
 For a running application cluster, validate manifests without changing workloads:
 
@@ -319,18 +320,18 @@ HTML, API and operational responses use `no-store`. Static assets use `no-cache`
 
 ## Course requirements and next milestones
 
-This repository implements the application, CI, registry publication, local Kubernetes and continuous deployment stages for the **End-to-End CI/CD Pipeline with GitHub, Docker, and Kubernetes** assignment. The required release demonstrations are `v1.0.0`, `v1.1.0` and `v1.2.0`; `1.0.0` is the initial functional release; feature and bug-fix releases follow it.
+This repository implements the application, CI, registry publication, local Kubernetes and continuous deployment stages for the **End-to-End CI/CD Pipeline with GitHub, Docker, and Kubernetes** assignment. The required release demonstrations are `v1.0.0`, `v1.1.0` and `v1.2.0`; v1.0.0 is the initial functional release, v1.1.0 adds vote withdrawal, and the bug-fix release follows separately.
 
 | Requirement | Current position and remaining work |
 | --- | --- |
-| Application and GitHub | Functional app, meaningful API endpoints, health/version endpoints, tests, source repository and this README. PR #1 records the documentation fix and CI verification; the feature-release PR demonstration remains. |
+| Application and GitHub | Functional app, meaningful API endpoints, health/version endpoints, tests, source repository and this README. PR #1 records the documentation fix and CI verification; the v1.1.0 feature release adds own-vote withdrawal through a new endpoint and UI action. |
 | Docker and registry | Local container execution, image validation, main-only GHCR publication and semantic version tags on application version changes are implemented. The initial v1.0.0 release starts the three-version demonstration. |
 | CI | Push/PR validation, scans and the final success gate are verified. Publication depends on every validation job succeeding and is restricted to pushes to `main`. |
 | Kubernetes | Local kind environment with two app replicas, Service, ConfigMap, generated Secret, separate readiness/liveness probes, resource requests/limits, RollingUpdate and persistent PostgreSQL. |
 | Automated delivery | Successful main CI produces a verified deployment request. The outbound-only local worker applies its image/configuration, waits for rollout, checks Service availability and records the running version. |
-| Release demonstrations | Show the initial release, a meaningful feature update through a PR and a tested bug-fix release. The CI-only failure example is recorded above; verify that a failing revision is not published or deployed once delivery exists. Record commits, runs, image tags, rollout state and app version for each release. |
+| Release demonstrations | PR #12 records the initial v1.0.0 release and the failed-test/recovery demonstration with delivery running. v1.1.0 adds vote withdrawal through a feature PR; its CI, image tag and rollout evidence accompany that PR. The documented v1.2.0 bug-fix release remains. |
 | Submission and presentation | Expand the evidence into the required 5-10-page technical PDF and 8-12-slide PowerPoint, and prepare the live change-to-deployment demonstration. |
 
-For a current application walkthrough, launch Compose or the local Kubernetes environment, filter activities, inspect a provider source, create a plan and join it in another browser to vote. For delivery, keep the local worker running, merge a change, inspect its successful GitHub run and deployment request, then show worker status, both replicas and `/version`. The initial-release evidence records its commit, successful/failed CI runs, semantic image tag, digest and both running replicas. The feature and bug-fix release demonstrations follow separately.
+For a current application walkthrough, launch Compose or the local Kubernetes environment, filter activities, inspect a provider source, create a plan and join it in another browser to vote. For delivery, keep the local worker running, merge a change, inspect its successful GitHub run and deployment request, then show worker status, both replicas and `/version`. The initial-release evidence records its commit, successful/failed CI runs, semantic image tag, digest and both running replicas. For the feature release, cast a vote, use **Clear my vote**, refresh or reload to confirm the updated total, then vote again. Withdrawal affects only the current participant, is safe to repeat and is closed once the creator confirms the plan. Desktop/mobile browser and PostgreSQL concurrency checks exercise these paths. The v1.2.0 bug-fix demonstration remains.
 
 European weekend events and travel options remain a possible product expansion after the Budapest planning experience and required delivery pipeline are complete.

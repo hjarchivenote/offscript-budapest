@@ -138,6 +138,57 @@ async function suggestionResponseChecks(context,errors){
   }finally{release();await page.close();}
   console.log('PASS delayed suggestions: saved candidate without closing another activity or discarding its review draft');
 }
+async function withdrawalChecks(host,friend,friendContext,invite){
+  const voteRoute='**/api/plans/*/candidates/*/vote';
+  await host.locator('[data-vote][data-choice=yes]').click();
+  await host.waitForFunction(()=>document.querySelector('[data-choice=yes]')?.getAttribute('aria-pressed')==='true');
+  await friend.setViewportSize({width:390,height:844});
+  assert.ok(await friend.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await friend.route(voteRoute,route=>route.request().method()==='DELETE'?route.fulfill({status:503,json:{detail:'Storage is temporarily unavailable.'}}):route.continue());
+  await friend.locator('[data-clear-vote]').click();
+  await friend.locator('#toast').filter({hasText:'Storage is temporarily unavailable'}).waitFor();
+  assert.equal(await friend.locator('[data-choice=yes]').getAttribute('aria-pressed'),'true');
+  assert.equal(await friend.locator('[data-clear-vote]').isEnabled(),true);
+  await friend.unroute(voteRoute);
+
+  let started,release;
+  const held=new Promise(resolve=>started=resolve),responseRelease=new Promise(resolve=>release=resolve);
+  await friend.route(voteRoute,async route=>{
+    if(route.request().method()!=='DELETE'){await route.continue();return;}
+    const response=await route.fetch();assert.equal(response.status(),200);started();
+    await responseRelease;await route.fulfill({status:503,json:{detail:'Could not confirm the withdrawal. Retry safely.'}});
+  });
+  try{
+    await friend.locator('[data-clear-vote]').click();await held;
+    assert.equal(await friend.locator('[data-clear-vote]').isDisabled(),true);
+    assert.equal(await friend.locator('[data-vote]:enabled').count(),0);
+    const id=new URL(invite).pathname.split('/').pop();
+    const saved=await(await friendContext.request.get(root+'/api/plans/'+id)).json();
+    assert.equal(saved.candidates[0].my_vote,null);
+    assert.deepEqual(saved.candidates[0].votes,{yes:1,maybe:0,no:0});
+    release();await friend.locator('#toast').filter({hasText:'Could not confirm the withdrawal'}).waitFor();
+    assert.equal(await friend.locator('[data-clear-vote]').isEnabled(),true);
+  }finally{release();await friend.unroute(voteRoute);}
+  await friend.locator('[data-clear-vote]').click();
+  await friend.locator('[data-clear-vote]').waitFor({state:'detached'});
+  assert.equal(await friend.locator('[data-choice=yes]').getAttribute('aria-pressed'),'false');
+  assert.match(await friend.locator('[data-choice=yes]').innerText(),/1$/);
+  await friend.reload();await friend.locator('.candidate').waitFor();
+  assert.equal(await friend.locator('[data-clear-vote]').count(),0);
+  for(const choice of ['maybe','no']){
+    await friend.locator('[data-vote][data-choice='+choice+']').click();
+    await friend.locator('[data-clear-vote]').waitFor();
+    await friend.locator('[data-clear-vote]').click();
+    await friend.locator('[data-clear-vote]').waitFor({state:'detached'});
+    assert.equal(await friend.locator('[data-choice='+choice+']').getAttribute('aria-pressed'),'false');
+  }
+  await friend.locator('[data-vote][data-choice=yes]').click();
+  await friend.locator('[data-clear-vote]').waitFor();
+  assert.ok(await friend.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await friend.screenshot({path:path.join(reports,'browser-vote-withdrawal.png')});
+  console.log('PASS withdrawal: mobile layout, pending controls, failed response, committed-but-unconfirmed retry, reload, all choices and revoting');
+}
+
 async function startupChecks(page,context){
   let failConfig=true,configCalls=0;
   await page.route('**/api/config',route=>{
@@ -330,6 +381,7 @@ async function startupChecks(page,context){
     await friend.waitForFunction(()=>document.querySelector('[data-choice=yes]')?.getAttribute('aria-pressed')==='true');
     await page.locator('#refresh-plan').click();
     await page.waitForFunction(()=>document.querySelector('[data-choice=yes]')?.textContent.includes('1'));
+    await withdrawalChecks(page,friend,friendContext,invite);
 
     // An older refresh must not overwrite conflict recovery after the host decides.
     let releaseRefresh,refreshStarted;
@@ -347,12 +399,13 @@ async function startupChecks(page,context){
     await oldRefreshHeld;
     await page.locator('[data-pick]').click();
     await page.locator('.decided-label').waitFor();
-    await friend.locator('[data-vote][data-choice=maybe]').click();
+    await friend.locator('[data-clear-vote]').click();
     await friend.locator('.decided-label').waitFor();
     releaseRefresh();
     await friend.waitForLoadState('networkidle');
     await friend.unroute('**/api/plans/*');
     assert.equal(await friend.locator('[data-vote]:enabled').count(),0);
+    assert.equal(await friend.locator('[data-clear-vote]').count(),0);
 
     await friend.route('**/api/plans/*',route=>route.fulfill({status:503,contentType:'text/html',body:'<h1>Service unavailable</h1>'}));
     await friend.locator('#refresh-plan').click();

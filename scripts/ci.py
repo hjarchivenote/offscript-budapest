@@ -39,7 +39,7 @@ def container(image, commit, output):
     # A failed rerun must not leave an old success manifest available to publish.
     for name in ("validated-image.json", "image.tar.sha256"):
         (output / name).unlink(missing_ok=True)
-    for name in ("security.json", "source-secrets.json", "browser-desktop.png", "browser-mobile.png", "browser-failure.png", "browser-trace.zip"):
+    for name in ("security.json", "source-secrets.json", "browser-desktop.png", "browser-mobile.png", "browser-vote-withdrawal.png", "browser-failure.png", "browser-trace.zip"):
         (output / "reports" / name).unlink(missing_ok=True)
     scan_source(output)
     prepare(ROOT / ".local" / "container-secrets")

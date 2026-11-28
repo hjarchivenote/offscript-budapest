@@ -59,6 +59,30 @@ def test_simultaneous_votes_from_one_guest_update_one_row(shared):
     assert final["my_vote"] in {"yes", "maybe"}
 
 
+def test_simultaneous_vote_and_withdrawal_are_serialized(shared):
+    host, base = shared
+    identifier = candidates(host, base)[0]
+    path = f"{base}/candidates/{identifier}/vote"
+    host.put(path, json={"choice": "yes"})
+    responses = parallel(host, [("DELETE", path, None), ("PUT", path, {"choice": "maybe"})])
+    assert [r.status_code for r in responses] == [200, 200]
+    row = host.get(base).json()["candidates"][0]
+    assert row["votes"]["yes"] == 0 and row["votes"]["no"] == 0
+    assert row["votes"]["maybe"] == int(row["my_vote"] == "maybe")
+    assert row["my_vote"] in {None, "maybe"}
+
+
+def test_simultaneous_withdrawals_are_idempotent(shared):
+    host, base = shared
+    identifier = candidates(host, base)[0]
+    path = f"{base}/candidates/{identifier}/vote"
+    host.put(path, json={"choice": "yes"})
+    responses = parallel(host, [("DELETE", path, None)] * 2)
+    assert [r.status_code for r in responses] == [200, 200]
+    row = host.get(base).json()["candidates"][0]
+    assert row["my_vote"] is None and sum(row["votes"].values()) == 0
+
+
 def test_duplicate_join_and_suggestion_are_consistent_under_concurrency(shared):
     host, base = shared
     joins = parallel(host, [("POST", base + "/join", {"nickname": name}) for name in ("Host A", "Host B")])
@@ -82,10 +106,12 @@ def test_concurrent_suggestions_cannot_exceed_the_thirty_candidate_limit(shared)
     assert len(host.get(base).json()["candidates"]) == 30
 
 
-@pytest.mark.parametrize("operation", ["vote", "join", "suggest"])
+@pytest.mark.parametrize("operation", ["vote", "join", "suggest", "withdraw"])
 def test_waiting_mutations_recheck_the_committed_final_choice(shared, operation):
     host, base = shared
     id = candidates(host, base)[0]
+    if operation == "withdraw":
+        host.put(f"{base}/candidates/{id}/vote", json={"choice": "yes"})
     held, release, requested = Event(), Event(), Event()
     guard = Lock()
     used = [False]
@@ -104,6 +130,7 @@ def test_waiting_mutations_recheck_the_committed_final_choice(shared, operation)
         "vote": ("PUT", f"{base}/candidates/{id}/vote", {"choice": "yes"}),
         "join": ("POST", base + "/join", {"nickname": "Changed after final choice"}),
         "suggest": ("POST", base + "/candidates", {"activity_id": "embassy-coffee"}),
+        "withdraw": ("DELETE", f"{base}/candidates/{id}/vote", None),
     }
 
     def waiting():
@@ -126,4 +153,4 @@ def test_waiting_mutations_recheck_the_committed_final_choice(shared, operation)
     assert result["selected_candidate"] == id
     assert result["participants"] == ["Host"]
     assert len(result["candidates"]) == 2
-    assert sum(result["candidates"][0]["votes"].values()) == 0
+    assert sum(result["candidates"][0]["votes"].values()) == int(operation == "withdraw")
