@@ -27,6 +27,35 @@ async function openAnotherDetail(page,currentId){
   await page.locator('#detail-dialog[open]').waitFor();
   return page.locator('#detail-title').innerText();
 }
+async function undatedPlanChecks(browser,context,errors){
+  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+  try{
+    for(const identity of ['turbina-programme','akvarium-programme','artegalata-clay-coffee']){
+      await page.goto(root+'/?activity='+identity);await page.locator('#detail-dialog[open]').waitFor();
+      assert.equal(await page.locator('#detail-dialog [data-suggest]').count(),0);
+      assert.match(await page.locator('#detail-dialog .plan-date-warning').innerText(),/no confirmed event date/);
+      assert.ok(await page.locator('#detail-dialog .detail-actions a').count()>0);
+      assert.ok(await page.locator('#review-form').isVisible());
+    }
+  }finally{await page.close();}
+  if(process.env.CI_UNDATED_PLAN_ID){
+    assert.ok(process.env.CI_UNDATED_PLAN_GUEST);
+    const host=await browser.newContext({viewport:{width:390,height:844}});
+    try{
+      await host.addCookies([{name:'offscript_guest',value:process.env.CI_UNDATED_PLAN_GUEST,url:root,httpOnly:true,sameSite:'Lax'}]);
+      const saved=await host.newPage();saved.on('pageerror',error=>errors.push(error.message));
+      await saved.goto(root+'/plan/'+process.env.CI_UNDATED_PLAN_ID);await saved.locator('.candidate').first().waitFor();
+      assert.equal(await saved.locator('.candidate').count(),3);
+      assert.equal(await saved.locator('[data-pick]').count(),3);
+      assert.equal(await saved.locator('[data-pick]:enabled').count(),0);
+      assert.equal(await saved.locator('.plan-date-warning').count(),3);
+      assert.equal(await saved.locator('[data-detail]').count(),3);
+      assert.ok(await saved.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await saved.locator('.candidate').first().screenshot({path:path.join(reports,'browser-undated-plan.png')});
+    }finally{await host.close();}
+  }
+  console.log('PASS undated listings: clear date guidance, official links and reviews remain available; legacy candidates cannot be confirmed');
+}
 async function reviewResponseChecks(page,context,today){
   for(const scenario of ['edited-draft','closed-modal','another-activity']){
     let started,release,saved;
@@ -243,6 +272,7 @@ async function startupChecks(page,context){
   let friendContext;
   try{
     await startupChecks(page,context);
+    await undatedPlanChecks(browser,context,errors);
     const reference=await context.newPage(),referenceErrors=[],requests=[];
     reference.on('console',message=>{if(message.type()==='error') referenceErrors.push(message.text());});
     await reference.route('**/*',route=>{

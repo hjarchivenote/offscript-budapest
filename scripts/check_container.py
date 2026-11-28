@@ -238,9 +238,36 @@ print('ok')
             docker("rm", "--force", peer_name)
             passed("two real application containers start together and permit only one final choice across replicas")
 
+            undated = ["turbina-programme", "akvarium-programme", "artegalata-clay-coffee"]
+            legacy = host.post("/api/plans", json={"title": "Legacy undated QA", "nickname": "Host QA", "day": config["today"], "use_today": True}).json()
+            legacy_path = f"/api/plans/{legacy['id']}"
+            # Seed precisely the candidate rows accepted by v1.1.0, only
+            # inside this randomly named disposable Compose project.
+            seed_legacy = """import json,sys
+from sqlalchemy import select
+from app.database import make_database
+from app.models import Candidate,Participant
+engine,sessions=make_database()
+with sessions() as db:
+ person=db.scalars(select(Participant).where(Participant.plan_id==sys.argv[1],Participant.is_host.is_(True))).one()
+ db.add_all([Candidate(plan_id=sys.argv[1],activity_id=activity,participant_id=person.id) for activity in json.loads(sys.argv[2])])
+ db.commit()
+engine.dispose()
+"""
+            compose("exec", "-T", "app", "python", "-c", seed_legacy, legacy["id"], json.dumps(undated))
+            legacy_view = host.get(legacy_path).json()
+            assert len(legacy_view["candidates"]) == 3
+            for row in legacy_view["candidates"]:
+                assert "confirmed event date" in row["day_problem"]
+                assert host.post(legacy_path + "/pick", json={"candidate_id": row["id"]}).status_code == 422
+            for identity in undated:
+                assert host.post("/api/plans", json={"title": "Undated QA", "nickname": "QA", "day": config["today"], "use_today": True, "activity_id": identity}).status_code == 422
+                assert host.post(legacy_path + "/candidates", json={"activity_id": identity}).status_code == 422
+            assert host.get(legacy_path).json()["selected_candidate"] is None
+            passed("undated programmes and unconfirmed sessions cannot be created, suggested or finalized; legacy PostgreSQL candidates remain readable")
             if os.environ.get("CI_BROWSER_TEST") == "1":
                 subprocess.run(["node", "tests/browser/smoke.cjs"], cwd=ROOT, check=True, timeout=120,
-                    env={**os.environ, "OFFSCRIPT_BASE_URL": root})
+                    env={**os.environ, "OFFSCRIPT_BASE_URL": root, "CI_UNDATED_PLAN_ID": legacy["id"], "CI_UNDATED_PLAN_GUEST": host.cookies.get("offscript_guest")})
                 passed("real browser UI, friend proposals, voting and mobile layout")
 
             compose("stop", "db")
