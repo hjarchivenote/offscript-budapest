@@ -70,6 +70,8 @@ def plan_day_problem(activity, day, now):
     details = activity.details
     if details.get("catalogue_active") is False:
         return "This activity is no longer in our current collection. Choose another idea."
+    if activity.kind == "programme" or details.get("date_status") == "new_dates_needed":
+        return "This listing has no confirmed event date. Choose a dated event or another activity."
     if activity.kind == "event":
         try:
             start = datetime.fromisoformat(details["starts_at"])

@@ -100,6 +100,7 @@ jobs:
             .local/ci/reports/browser-desktop.png
             .local/ci/reports/browser-mobile.png
             .local/ci/reports/browser-vote-withdrawal.png
+            .local/ci/reports/browser-undated-plan.png
             .local/ci/reports/browser-failure.png
             .local/ci/reports/browser-trace.zip
           include-hidden-files: true

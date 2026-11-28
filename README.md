@@ -6,7 +6,7 @@ Discover Budapest activities by mood, budget and time, then decide with friends.
 
 Offscript brings coffee, culture, classes, exercise, beauty and wellness into one activity planner. It combines practical discovery filters with a shared shortlist, friend voting and a final choice confirmed by the host.
 
-**Current milestone:** a working English-language application, Docker containerization, GitHub Actions CI, validated-image publication to GitHub Container Registry (GHCR), and continuous deployment into a private local Kubernetes environment. The application version is **1.1.0**. The initial v1.0.0 release established the automated pipeline; v1.1.0 adds withdrawal of your own vote, and the required v1.2.0 bug-fix demonstration follows separately.
+**Current milestone:** a working English-language application, Docker containerization, GitHub Actions CI, validated-image publication to GitHub Container Registry (GHCR), and continuous deployment into a private local Kubernetes environment. The application version is **1.2.0**. The initial v1.0.0 release established the automated pipeline; v1.1.0 adds withdrawal of your own vote, and v1.2.0 fixes undated programme/session listings incorrectly becoming dated group plans.
 
 ![Offscript Budapest showing activity discovery, mood filters and the local catalogue](docs/assets/offscript-desktop.png)
 
@@ -212,7 +212,7 @@ Install the pinned Python dependencies shown above and use **Node.js 24**. Run t
 python -u -m scripts.ci quality
 ```
 
-This runs Ruff, **396 Python tests**, JavaScript syntax checking and **28 JavaScript tests**, installing the pinned Node dependencies along the way. Nine opt-in Kubernetes integration cases are skipped here and run in the dedicated CI job below. Coverage includes date boundaries, opening and visit windows, commercial freshness, recommendation order, plan permissions, concurrent changes, catalogue updates, API documentation, build-probe cleanup, cache revalidation, publication safeguards, local cluster target/credential protection, image preflight, initialization recovery, delivery eligibility, artifact tampering and stale-release blocking.
+This runs Ruff, **410 Python tests**, JavaScript syntax checking and **28 JavaScript tests**, installing the pinned Node dependencies along the way. Nine opt-in Kubernetes integration cases are skipped here and run in the dedicated CI job below. Coverage includes date boundaries, opening and visit windows, commercial freshness, recommendation order, plan permissions, concurrent changes, catalogue updates, API documentation, build-probe cleanup, cache revalidation, publication safeguards, local cluster target/credential protection, image preflight, initialization recovery, delivery eligibility, artifact tampering and stale-release blocking.
 
 For a running application cluster, validate manifests without changing workloads:
 
@@ -252,7 +252,7 @@ python -m scripts.kubernetes_image receipt
 
 The subshell stops on failure and removes only its test cluster on exit. Kubernetes credentials and synthetic database passwords for this check are separate from the running application's files. No registry publication is needed to test a candidate.
 
-Browser checks also cover first-load failures and timeouts, manual and online recovery, preservation of an existing plan during reconnection, original review publication and updating, safe display of submitted HTML, and sharing when clipboard access is denied or unavailable. Copy failures open a selectable link without changing the current page or discarding a draft.
+Browser checks also cover undated-listing guidance and disabled confirmation on legacy candidates, first-load failures and timeouts, manual and online recovery, preservation of an existing plan during reconnection, original review publication and updating, safe display of submitted HTML, and sharing when clipboard access is denied or unavailable. Copy failures open a selectable link without changing the current page or discarding a draft.
 
 Delayed review and suggestion responses cannot reopen a closed detail dialog, replace a different activity or erase a newer review draft. A saved review updates its own list entry, including an older review outside the 100-item display window; failed saves retain the form for retry, and background failures remain visible after a dialog is closed or replaced. Concurrent edits write a complete submission atomically, verified both with coordinated request snapshots and with two real PostgreSQL-backed app instances.
 
@@ -320,7 +320,7 @@ HTML, API and operational responses use `no-store`. Static assets use `no-cache`
 
 ## Course requirements and next milestones
 
-This repository implements the application, CI, registry publication, local Kubernetes and continuous deployment stages for the **End-to-End CI/CD Pipeline with GitHub, Docker, and Kubernetes** assignment. The required release demonstrations are `v1.0.0`, `v1.1.0` and `v1.2.0`; v1.0.0 is the initial functional release, v1.1.0 adds vote withdrawal, and the bug-fix release follows separately.
+This repository implements the application, CI, registry publication, local Kubernetes and continuous deployment stages for the **End-to-End CI/CD Pipeline with GitHub, Docker, and Kubernetes** assignment. The required release demonstrations are `v1.0.0`, `v1.1.0` and `v1.2.0`; v1.0.0 is the initial functional release, v1.1.0 adds vote withdrawal, and v1.2.0 fixes planning with unconfirmed event dates.
 
 | Requirement | Current position and remaining work |
 | --- | --- |
@@ -329,9 +329,9 @@ This repository implements the application, CI, registry publication, local Kube
 | CI | Push/PR validation, scans and the final success gate are verified. Publication depends on every validation job succeeding and is restricted to pushes to `main`. |
 | Kubernetes | Local kind environment with two app replicas, Service, ConfigMap, generated Secret, separate readiness/liveness probes, resource requests/limits, RollingUpdate and persistent PostgreSQL. |
 | Automated delivery | Successful main CI produces a verified deployment request. The outbound-only local worker applies its image/configuration, waits for rollout, checks Service availability and records the running version. |
-| Release demonstrations | PR #12 records the initial v1.0.0 release and the failed-test/recovery demonstration with delivery running. v1.1.0 adds vote withdrawal through a feature PR; its CI, image tag and rollout evidence accompany that PR. The documented v1.2.0 bug-fix release remains. |
+| Release demonstrations | PR #12 records the initial v1.0.0 release and the failed-test/recovery demonstration with delivery running. v1.1.0 adds vote withdrawal through a feature PR; its CI, image tag and rollout evidence accompany that PR. v1.2.0 rejects undated programme/session listings at creation, suggestion and confirmation while preserving older saved candidates; its bug-fix PR records the regression and release evidence. |
 | Submission and presentation | Expand the evidence into the required 5-10-page technical PDF and 8-12-slide PowerPoint, and prepare the live change-to-deployment demonstration. |
 
-For a current application walkthrough, launch Compose or the local Kubernetes environment, filter activities, inspect a provider source, create a plan and join it in another browser to vote. For delivery, keep the local worker running, merge a change, inspect its successful GitHub run and deployment request, then show worker status, both replicas and `/version`. The initial-release evidence records its commit, successful/failed CI runs, semantic image tag, digest and both running replicas. For the feature release, cast a vote, use **Clear my vote**, refresh or reload to confirm the updated total, then vote again. Withdrawal affects only the current participant, is safe to repeat and is closed once the creator confirms the plan. Desktop/mobile browser and PostgreSQL concurrency checks exercise these paths. The v1.2.0 bug-fix demonstration remains.
+For a current application walkthrough, launch Compose or the local Kubernetes environment, filter activities, inspect a provider source, create a plan and join it in another browser to vote. For delivery, keep the local worker running, merge a change, inspect its successful GitHub run and deployment request, then show worker status, both replicas and `/version`. The initial-release evidence records its commit, successful/failed CI runs, semantic image tag, digest and both running replicas. For the feature release, cast a vote, use **Clear my vote**, refresh or reload to confirm the updated total, then vote again. Withdrawal affects only the current participant, is safe to repeat and is closed once the creator confirms the plan. Desktop/mobile browser and PostgreSQL concurrency checks exercise these paths. For v1.2.0, open `/?activity=turbina-programme` or `/?activity=artegalata-clay-coffee`: the official programme stays accessible, date guidance replaces the suggestion action, and a dated-plan API request is rejected with 422. Existing undated candidates remain readable with a warning and cannot be confirmed. Independent visits and confirmed dated events retain their existing eligibility checks.
 
 European weekend events and travel options remain a possible product expansion after the Budapest planning experience and required delivery pipeline are complete.
