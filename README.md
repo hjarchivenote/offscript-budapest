@@ -6,7 +6,7 @@ Discover Budapest activities by mood, budget and time, then decide with friends.
 
 Offscript brings coffee, culture, classes, exercise, beauty and wellness into one activity planner. It combines practical discovery filters with a shared shortlist, friend voting and a final choice confirmed by the host.
 
-**Current milestone:** aa working English-language application, Docker containerization, GitHub Actions CI, validated-image publication to GitHub Container Registry (GHCR), and continuous deployment into a private local Kubernetes environment. The application version is **1.2.2**. The initial v1.0.0 release established the automated pipeline; v1.1.0 adds withdrawal of your own vote, and v1.2.0 fixes undated programme/session listings incorrectly becoming dated group plans.
+**Current milestone:** aa working English-language application, Docker containerization, GitHub Actions CI, validated-image publication to GitHub Container Registry (GHCR), and continuous deployment into a private local Kubernetes environment. The application version is **1.2.3**. The initial v1.0.0 release established the automated pipeline; v1.1.0 adds withdrawal of your own vote, and v1.2.0 fixes undated programme/session listings incorrectly becoming dated group plans.
 
 ![Offscript Budapest showing activity discovery, mood filters and the local catalogue](docs/assets/offscript-desktop.png)
 
